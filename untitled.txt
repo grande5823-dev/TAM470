@@ -1,0 +1,9 @@
+Repo for grande5823-dev account (TAM470)
+
+###Virtual Environment for packages
+python3 -m venv py_base
+source py_base/bin/activate
+pip install --upgrade pip
+pip install -r requirements.txt
+python -m ipykernel install --user --name=py_base --display-name "Python (py_base)"
+echo "py_base/" >> .gitignore              #Ignore from git to avoid uploading
