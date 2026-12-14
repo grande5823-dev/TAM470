@@ -164,15 +164,124 @@ def steady_state(N = 41, plot = False):
         ax.legend(loc="lower left", framealpha=0.9)
         
         plt.tight_layout()
-        plt.savefig(f"Linear Steady State: N={N}.png")
+        plt.savefig(f"Linear Steady State N={N}.png")
         print(f"Plot saved as Linear Steady State: N={N}.png")
         plt.show()
 
     return p,T
 
 
+'''
+Question 2.3
+1-D verification with non-uniform heat source
+Tests interior central difference and left half control volume Neumann boundary
+against the analytical solution
+'''
+
+def T_exact(x, p, a=0.1): #Exact solution equation
+    T = p.T_ref + p.q_base/(2*p.k_0) * (p.L**2 - x**2) + (a*p.q_base*p.L**2) * ( np.cos(np.pi*x / p.L) + 1) / (np.pi**2 * p.k_0)
+    return T
+
+def q_source(x, p, a=0.1): #q_gen equation
+    q = p.q_base * ( 1 + a*np.cos(np.pi*x / p.L) )
+    return q
+        
+def solver_1D(p,N=41, a=0.1):
+    dx = p.L / (N-1)
+    x = np.linspace(0.0,p.L,N)
+    gx = p.k_0 / dx**2
+
+    main = np.full(N,2.0*gx, dtype = float) #Main diagonal
+    main[-1] = 1 #T(L) = Tb
+
+    upper = np.full(N-1, -gx, dtype = float) #Conduction right side
+    upper[0] *= 2.0 # Leftmost node half-CV (T'(0) = 0 )
+
+    lower = np.full(N-1, -gx, dtype = float) #Conduction left side
+    lower[-1] = 0.0 # No i-1 neighbor
+
+    A = diags(
+        diagonals = [main,upper,lower],
+        offsets=[0,1,-1],
+        format = "csr"
+    )
+
+    b = q_source(x, p, a=a) #b matrix
+    b[-1] = p.T_ref #Dirichlet condition
+
+    T_num = spsolve(A,b) #Solve for T matrix
+    max_err = np.max(np.abs(T_num-T_exact(x, p, a=a))) #Find max error between x position
+
+    return dx, max_err, x, T_num
+
+def verify_w_1D(a=0.1, plot = True):
+    p = parameters(beta = 0.0, eps = 0.0)
+    dxs, errs = [],[]
+    sols = {}
+
+    N_list = [11,21,41,81] #N values for 1d solver
+    
+    for N in N_list:
+        dx, err, x, T = solver_1D(p, N, a=a)
+        dxs.append(dx) ; errs.append(err)
+        sols[N] = (x,T)
+        
+    orders = [np.nan] #First order can't be founc without previous error or timestep
+    orders += [np.log(errs[k-1] / errs[k]) / np.log(dxs[k-1] / dxs[k]) for k in range(1, len(N_list))] #Find p value using pre/curr error/timestep
+
+    #Set up dataframe to hold N, timestep, max error, and p order
+    df_verify = pd.DataFrame({
+        "N": N_list,
+        "dx [m]": dxs,
+        "Max Nodal Error [K]": errs,
+        "Observed Order p": orders,
+    })
+    print("\nQuestion 2.3: 1D Verification Results")
+    print(df_verify.to_string(index=False)) #Print dataframe
+
+    if plot:
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.2))
+
+        # Temperature profile comparison
+        x_fine = np.linspace(0.0, p.L, 400) #finely spaced x values for exact solution plotting
+        ax1.plot(x_fine, T_exact(x_fine, p, a=a), "k-", linewidth=1.8, label="Exact Solution")
+        ax1.plot(sols[11][0], sols[11][1], "ro--", markersize=5, label="FDM ($N = 11$)")
+        ax1.plot(sols[81][0], sols[81][1], "b^", markersize=4, markevery=4, label="FDM ($N = 81$)")
+        ax1.set_xlabel("x [m]")
+        ax1.set_ylabel("Temperature [K]")
+        ax1.set_title("1D Slab Verification Profile")
+        ax1.grid(True, alpha=0.3)
+        ax1.legend()
+
+        # Convergence rate plot
+        dxs_arr = np.array(dxs)
+        errs_arr = np.array(errs)
+        ax2.loglog(dxs_arr, errs_arr, "bo-", linewidth=1.8, markersize=6, label="Max Nodal Error")
+        ax2.loglog(
+            dxs_arr,
+            errs_arr[0] * (dxs_arr / dxs_arr[0]) ** 2,
+            "k--",
+            linewidth=1.2,
+            label="2nd-Order Slope ($O(\\Delta x^2)$)",
+        )
+        ax2.set_xlabel("Grid Spacing $\\Delta x$ [m]")
+        ax2.set_ylabel("Max Nodal Error [K]")
+        ax2.set_title("Observed Order of Accuracy")
+        ax2.grid(True, which="both", alpha=0.3)
+        ax2.legend()
+
+        plt.tight_layout()
+        plt.savefig("Q2_3_verification.png")
+        print("Plot saved to Q2_3_verification.png")
+        plt.show()
+
+    return df_verify
+
+
+
 def main():
     steady_state(plot=True)
+    df = verify_w_1D()
 
 if __name__ == "__main__":
     main()
